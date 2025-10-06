@@ -1,0 +1,69 @@
+import time
+import serial 
+# Importamos a biblioteca PN532_UART diretamente do módulo adafruit_pn532
+import adafruit_pn532.uart as PN532_UART 
+
+# --- CONFIGURAÇÕES ---
+# 1. SUBSTITUA PELA PORTA COM DO SEU CH340!
+PORTA_SERIAL = 'COM3' 
+BAUD_RATE = 115200
+
+# ----------------------------------------------------------------------
+# MODIFICAÇÃO CHAVE: Abrimos a porta COM DIRETAMENTE com o PySerial
+# e passamos essa porta aberta para o objeto PN532_UART.
+# Isso ignora o módulo 'board' e o erro de detecção de plataforma.
+# ----------------------------------------------------------------------
+
+try:
+    # Inicializa a comunicação serial com as configurações do CH340
+    uart = serial.Serial(PORTA_SERIAL, baudrate=BAUD_RATE, timeout=0.1)
+
+    # Inicializa o objeto PN532 usando a interface UART
+    # Não passamos mais o 'board', apenas a porta UART
+    pn532 = PN532_UART.PN532_UART(uart, debug=False)
+
+    print("--- Teste de Leitura NTAG (PN532 Library) ---")
+    
+    # 1. Verifica a versão do Firmware (Teste de comunicação de baixo nível)
+    # Tente ler a versão duas vezes se falhar na primeira
+    try:
+        ic, ver, rev, support = pn532.firmware_version
+    except RuntimeError:
+        print("Tentativa de firmware falhou, acordando o módulo...")
+        pn532.wakeup()
+        ic, ver, rev, support = pn532.firmware_version # Tenta de novo
+
+    print(f"Módulo PN532 encontrado. Versão: {ver}.{rev}")
+
+    # 2. Configura o PN532 para ler cartões MiFare/NTAG (SAM Configuration)
+    pn532.SAM_configuration()
+
+    print("\nAproxime a tag NTAG do módulo...")
+
+    while True:
+        # 3. Tenta ler a tag
+        uid = pn532.read_passive_target(timeout=0.5)
+
+        if uid is None:
+            print(".", end="", flush=True)
+            time.sleep(0.5)
+            continue
+
+        # 4. Sucesso na Leitura
+        print("\n-------------------------------------------")
+        print("✅ TAG NTAG ENCONTRADA!")
+        uid_hex = "".join([f'{i:02x}' for i in uid]).upper()
+        print(f"UID: **{uid_hex}**")
+        print("-------------------------------------------")
+        time.sleep(2.0)
+
+except serial.SerialException as e:
+    print(f"\n❌ ERRO DE PORTA SERIAL: Verifique se a porta '{PORTA_SERIAL}' está correta e FECHADA em outros programas. Erro: {e}")
+except RuntimeError as e:
+    print(f"\n❌ FALHA DE COMUNICAÇÃO: O módulo não está respondendo. Verifique a fiação RX/TX ou se o modo HSU está ativo. Erro: {e}")
+except Exception as e:
+    print(f"\n❌ Ocorreu um erro inesperado: {e}")
+finally:
+    # Garante que a porta serial seja fechada
+    if 'uart' in locals() and uart.is_open:
+        uart.close()
